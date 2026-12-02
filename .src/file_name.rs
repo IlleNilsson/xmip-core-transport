@@ -1,18 +1,109 @@
-//! The name a send writes a Message's file under, for every technology of
-//! the file family — a folder, an SFTP server — written once (ADR-0024,
-//! amendments 2026-10-20 and 2026-10-21): the name the Message was
-//! received under, which its context keeps (`context::property::FILE_NAME`);
-//! where it carries none, the Location's pattern, [`MESSAGE`] in it the
-//! Message's identifier, or the identifier itself where it has no pattern;
-//! or the name a test or a tool gave, where it sent bytes it holds.
+//! The name a send writes a Message under, for every technology that names
+//! what it writes — a folder's file, an FTP, SFTP, SMB or NFS server's, a
+//! `WebDAV` member, an object in an S3, Google Cloud Storage or Azure Blob
+//! store — written once (ADR-0024, amendments 2026-10-20, 2026-10-21 and
+//! 2026-12-02): the name the Message was received under, which its context
+//! keeps (`context::property::FILE_NAME`); where it carries none, the
+//! Location's pattern ([`PATTERN`]), [`MESSAGE`] in it the Message's
+//! identifier, or the identifier itself where it has no pattern; or the
+//! name a test or a tool gave, where it sent bytes it holds. A Location
+//! names by its [`Naming`], which also places the name in the folder or
+//! under the prefix a send's target names, or the Location's own
+//! ([`Naming::placed`]).
 
 use context::property::FILE_NAME;
+use xcore::settings::{Applies, Kind, Presence, Read, Setting};
 
 use crate::error::{Result, TransportError};
 use crate::outgoing::Outgoing;
 
 /// What a Location's name pattern writes the Message's identifier as.
 pub const MESSAGE: &str = "{message}";
+
+/// The setting a Send Location gives its pattern in, as every technology
+/// that names what it writes declares it among its settings: its one
+/// declaration.
+pub const PATTERN: Setting = Setting {
+    name: "name",
+    kind: Kind::Text,
+    presence: Presence::Optional,
+    meaning: "The file name a Message carrying no file.name is written under, {message} in \
+              it the Message's identifier; the identifier alone when left out.",
+    applies: Applies::Send,
+};
+
+/// How a Send Location names what it writes: by the pattern its
+/// [`PATTERN`] setting gives, where it gives one.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Naming {
+    pattern: Option<String>,
+}
+
+impl Naming {
+    /// Named by `pattern`, [`MESSAGE`] in it the Message's identifier.
+    #[must_use]
+    pub fn by(pattern: impl Into<String>) -> Self {
+        Self {
+            pattern: Some(pattern.into()),
+        }
+    }
+
+    /// As a Location's settings, read through its technology's declaration,
+    /// say: by its [`PATTERN`] where it gives one.
+    #[must_use]
+    pub fn read(settings: &Read) -> Self {
+        Self {
+            pattern: settings.optional_text(PATTERN.name).map(str::to_string),
+        }
+    }
+
+    /// The pattern, where the Location gives one.
+    #[must_use]
+    pub fn pattern(&self) -> Option<&str> {
+        self.pattern.as_deref()
+    }
+
+    /// The one file `outgoing` is written as in `place`: [`file_name`] by
+    /// this pattern.
+    ///
+    /// # Errors
+    ///
+    /// As [`file_name`].
+    pub fn file_name(&self, outgoing: &Outgoing<'_>, given: &str, place: &str) -> Result<String> {
+        file_name(outgoing, self.pattern(), given, place)
+    }
+
+    /// What `outgoing` is written as in `place` — a bucket, a share, an
+    /// export, a collection — where `path` is what the send's target names
+    /// there: a folder and a name, `in/order-7.edi`; a name alone; or
+    /// nothing, the empty target a Send Location names
+    /// (`crate::destination::OWN`). The folder is `path`'s, its closing `/`
+    /// kept, or `own`, the Location's own folder or prefix, where `path`
+    /// names none; the name is [`Naming::file_name`]'s, `path`'s last
+    /// segment the name a sender of held bytes gave. Joined as they are:
+    /// `in/` and `order-7.edi` are `in/order-7.edi`, which the technology
+    /// writes in its far end's terms.
+    ///
+    /// # Errors
+    ///
+    /// As [`file_name`]: held bytes sent to the empty target, or to a
+    /// folder, name nothing, and are refused.
+    pub fn placed(
+        &self,
+        outgoing: &Outgoing<'_>,
+        path: &str,
+        own: &str,
+        place: &str,
+    ) -> Result<String> {
+        let (folder, given) = path
+            .rfind('/')
+            .map_or((own, path), |at| path.split_at(at + 1));
+        Ok(format!(
+            "{folder}{}",
+            self.file_name(outgoing, given, place)?
+        ))
+    }
+}
 
 /// The one file `outgoing` is written as in `place`, its directory, as the
 /// module says: `pattern` the Location's, `given` the name a sender of held
@@ -71,31 +162,40 @@ fn patterned(pattern: Option<&str>, message: &str) -> String {
     )
 }
 
+/// A Message's context as the runtime hands a send it: received under
+/// `name` (`file.name`), or carrying no name where none is given. What a
+/// technology's tests send a Message by.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn received_as(name: Option<&str>) -> context::MessageContext {
+    let context = context::MessageContext::new();
+    match name {
+        Some(name) => context.with_value(FILE_NAME, xcore::ScalarValue::Text(name.to_string())),
+        None => context,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn received_as(name: &str) -> context::MessageContext {
-        context::MessageContext::new()
-            .with_value(FILE_NAME, xcore::ScalarValue::Text(name.to_string()))
-    }
+    const ID: &str = "0199f0a1-7c2e-7000-8000-000000000001";
 
     #[test]
     fn the_received_name_goes_first_then_the_pattern_then_the_identifier() {
-        let message = "0199f0a1-7c2e-7000-8000-000000000001";
-        let named = received_as("order-7.edi");
-        let held = Outgoing::held(b"x").carrying(&named).of_message(message);
+        let named = received_as(Some("order-7.edi"));
+        let held = Outgoing::held(b"x").carrying(&named).of_message(ID);
         assert_eq!(
             file_name(&held, Some("o-{message}"), "", "out").expect("named"),
             "order-7.edi"
         );
-        let unnamed = context::MessageContext::new();
-        let held = Outgoing::held(b"x").carrying(&unnamed).of_message(message);
+        let unnamed = received_as(None);
+        let held = Outgoing::held(b"x").carrying(&unnamed).of_message(ID);
         assert_eq!(
             file_name(&held, Some("o-{message}"), "", "out").expect("named"),
-            format!("o-{message}")
+            format!("o-{ID}")
         );
-        assert_eq!(file_name(&held, None, "", "out").expect("named"), message);
+        assert_eq!(file_name(&held, None, "", "out").expect("named"), ID);
         let tool = Outgoing::held(b"x");
         assert_eq!(
             file_name(&tool, None, "probe.bin", "out").expect("named"),
@@ -105,13 +205,13 @@ mod tests {
 
     #[test]
     fn no_name_or_a_path_for_one_is_refused_in_words_for_good() {
-        let unnamed = context::MessageContext::new();
+        let unnamed = received_as(None);
         let held = Outgoing::held(b"x").carrying(&unnamed);
         let refused = file_name(&held, None, "", "out").expect_err("nothing names it");
         assert!(refused.message.contains(FILE_NAME), "{}", refused.message);
         assert!(!refused.retryable);
         for name in ["", ".", "..", "a/b", "a\\b", "C:x"] {
-            let path = received_as(name);
+            let path = received_as(Some(name));
             let held = Outgoing::held(b"x").carrying(&path);
             let refused = file_name(&held, None, "", "out").expect_err(name);
             assert!(
@@ -119,6 +219,62 @@ mod tests {
                 "{}",
                 refused.message
             );
+        }
+    }
+
+    #[test]
+    fn a_location_names_by_its_pattern_setting_and_by_nothing_where_it_gives_none() {
+        const DECLARED: &xcore::settings::Settings = &xcore::settings::Settings {
+            technology: "xmip-core-transport-example",
+            settings: &[PATTERN],
+        };
+        let given = [(
+            PATTERN.name.to_string(),
+            xcore::settings::Given::Text("o-{message}.edi".to_string()),
+        )];
+        let declared = DECLARED;
+        assert_eq!(declared.problems(), Vec::<String>::new());
+        let read = declared.read(Applies::Send, &given).expect("read");
+        assert_eq!(Naming::read(&read), Naming::by("o-{message}.edi"));
+        let none = declared.read(Applies::Send, &[]).expect("read");
+        assert_eq!(Naming::read(&none).pattern(), None);
+        assert!(
+            declared.read(Applies::Receive, &given).is_err(),
+            "a Receive Location writes nothing, so names nothing"
+        );
+    }
+
+    #[test]
+    fn a_name_is_placed_in_the_folder_its_target_names_or_the_locations_own() {
+        let naming = Naming::by("o-{message}.edi");
+        let received = received_as(Some("order-7.edi"));
+        let message = Outgoing::held(b"x").carrying(&received).of_message(ID);
+        for (path, placed) in [
+            ("", "in/order-7.edi"),
+            ("ignored.edi", "in/order-7.edi"),
+            ("out/", "out/order-7.edi"),
+            ("out/ignored.edi", "out/order-7.edi"),
+        ] {
+            let named = naming.placed(&message, path, "in/", "bucket");
+            assert_eq!(named.expect(path), placed, "{path:?}");
+        }
+        let unnamed = received_as(None);
+        let message = Outgoing::held(b"x").carrying(&unnamed).of_message(ID);
+        let named = naming
+            .placed(&message, "", "", "bucket")
+            .expect("patterned");
+        assert_eq!(named, format!("o-{ID}.edi"));
+        let tool = Outgoing::held(b"x");
+        let named = naming.placed(&tool, "a/b/1.edi", "in/", "bucket");
+        assert_eq!(named.expect("given"), "a/b/1.edi");
+        assert_eq!(
+            naming.placed(&tool, "1.edi", "in/", "b").expect("given"),
+            "in/1.edi"
+        );
+        for path in ["", "out/"] {
+            let refused = naming.placed(&tool, path, "in/", "bucket").expect_err(path);
+            assert!(refused.message.contains("names no file"), "{refused}");
+            assert!(!refused.retryable);
         }
     }
 }

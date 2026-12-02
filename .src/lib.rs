@@ -29,7 +29,9 @@
 //!                       looks and returns at once, and why
 //!   outgoing.rs         what a send delivers: a body of a known length, read from its
 //!                       start a piece at a time as often as asked, and its key
-//!   file_name.rs        the name a send of the file family writes a Message's file under
+//!   file_name.rs        the name a send writes a Message under, for every technology
+//!                       that names what it writes: the file family, SMB, NFS, WebDAV
+//!                       and the object stores; its Send Location's `name` pattern
 //!   sending.rs          whether a technology sends a body as it reads it or gathers
 //!                       it whole first, and why
 //!   acknowledgement.rs  what the far end is told once the receive cycle ended: the
@@ -119,6 +121,7 @@
 //!
 //! test support          compiled for tests only, `test-support` from a dev-dependency
 //!   payload.rs          the edge and sized payloads a loopback round is exercised with
+//!   file_name.rs        `received_as`: a Message's context, received under a name or none
 //!   latency.rs          a plain loopback TCP wake beside a round, its spread
 //!                       xcore::latency's: near real time, apart from load
 //!   lines.rs            a protocol whose exchange is a line, served on a kept listener,

@@ -101,6 +101,15 @@ never a comparison of your own; `transport::destination::on_server` is that
 reading for a server and one destination on it. A target naming another
 still wins.
 
+A technology whose send writes a named thing — a file in a folder, a file
+on a share or an export, a WebDAV member, an object in a bucket — names it
+as the file family does, never after its address: declare the capability's
+`transport::file_name::PATTERN`, the Send Location's `name`, read it with
+`file_name::Naming::read`, and name each send by `Naming::placed`, the name
+the Message was received under, else the pattern or its identifier, in the
+folder or under the prefix the target names, or the Location's own
+(ADR-0024, amendment 2026-12-02).
+
 The declaration is the technology's documentation, its form in VS Code and
 the desktop editor, and what `configure` holds a Location's `settings` table
 to at start; `open` reads a Location through it and calls `configured`. So:
