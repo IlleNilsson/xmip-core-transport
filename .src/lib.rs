@@ -121,6 +121,8 @@
 //!
 //! test support          compiled for tests only, `test-support` from a dev-dependency
 //!   payload.rs          the edge and sized payloads a loopback round is exercised with
+//!   made.rs             a Message far larger than a chunk, made as it is read, and the
+//!                       digest a far end keeps of what it took: a streaming send's test
 //!   file_name.rs        `received_as`: a Message's context, received under a name or none
 //!   latency.rs          a plain loopback TCP wake beside a round, its spread
 //!                       xcore::latency's: near real time, apart from load
@@ -173,6 +175,8 @@ pub mod listed;
 pub mod listening;
 pub mod login;
 pub mod loopback;
+#[cfg(any(test, feature = "test-support"))]
+pub mod made;
 pub mod node;
 pub mod outgoing;
 #[cfg(any(test, feature = "test-support"))]

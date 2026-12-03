@@ -39,12 +39,11 @@ pub fn sized_payloads() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-/// `len` bytes a truncation, a reorder or a duplicate would change.
+/// `len` bytes a truncation, a reorder or a duplicate would change: the
+/// pattern a Message made as it is read follows too ([`crate::made`]).
 #[must_use]
 pub fn patterned(len: usize) -> Vec<u8> {
-    (0..len)
-        .map(|at| u8::try_from((at * 31 + at / 251) % 256).unwrap_or(0))
-        .collect()
+    (0..len as u64).map(crate::made::byte).collect()
 }
 
 #[cfg(test)]

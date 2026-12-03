@@ -45,16 +45,27 @@ Ledger keeps it, read a chunk at a time, its length known before its first
 byte (`.src/outgoing.rs`), and its key (`Outgoing::key`), the Journey's
 identifier, the deduplication key (runtime-model section 15, *Delivery
 semantics*). Write the body on as it is read where the protocol allows —
-`Outgoing::write_to` into a socket, a file, a data connection, or
-`Outgoing::pieces` for requests of the protocol's own size, an SFTP, SMB or
-NFS `WRITE` — and declare `Sending::Streamed` with why; gather it whole
+`Outgoing::write_to` into a socket, a file, a data connection, an HTTP
+request through the http technology's `endpoint::Connections::exchange_from`
+(framed by the Message's length before its first byte), a dot-stuffed block
+through `stuffed::Stuffing`, or `Outgoing::pieces` for requests or frames of
+the protocol's own size, an SFTP, SMB or NFS `WRITE`, an RFCOMM UIH frame —
+and declare `Sending::Streamed` with why; gather it whole
 (`Outgoing::gather`) only where the protocol needs all of it first — a
-datagram, a frame, a record with its digest, a signature over the whole —
-and declare `Sending::Gathered` with why: the runtime's byte budget for
-sends counts the whole Message for a send that gathers. Each read opens the
+datagram, a frame, a record with its CRC, a signature or an encryption over
+the whole, a body inside an envelope the service bounds — and declare
+`Sending::Gathered` with why: the runtime's byte budget for sends counts the
+whole Message for a send that gathers. Where the protocol needs a digest of
+the body before it, read the body twice — once to digest it, once to send
+it — rather than hold it, as S3 does for Signature Version 4 (open problem
+38, 2026-12-02). Each read opens the
 body from its start, so a kept session that fails on reuse and carries the
 exchange again on a new one reads it again, never from where the first
-attempt left it. Where the protocol has a native identifier its far end
+attempt left it. A send that streams proves it in a test program of its own,
+`tests/bounded.rs`: a Message far larger than a chunk, made as it is read
+(`transport::made`), arrives whole at a far end that digests it as it comes,
+the process's allocations counted (`xcore::held`) and held under a bound.
+Where the protocol has a native identifier its far end
 deduplicates by — a message id, a record key, an idempotency header — put
 the key there and say so in the README; every other sends at least once.
 
