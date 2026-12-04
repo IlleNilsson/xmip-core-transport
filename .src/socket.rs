@@ -9,6 +9,10 @@
 //! file existed (2026-09-08). What a protocol does *with* the socket stays
 //! in the technology; what it takes to have one is here.
 
+mod connection;
+
+pub use connection::{Connection, settle};
+
 use std::io::{self, BufReader, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::time::{Duration, Instant};
@@ -275,19 +279,6 @@ pub fn accept_within<A: Acceptor>(
 /// retryable, as a connection refused is — or the target does not resolve.
 pub fn connect_tcp(target: &str, timeout: Option<Duration>) -> Result<TcpStream> {
     Ok(net::connect(target, timeout)?)
-}
-
-/// Apply `timeout` to a connection's reads; `None` waits forever.
-///
-/// # Errors
-/// Where the socket refused the option.
-pub fn settle(stream: &TcpStream, timeout: Option<Duration>) -> Result<()> {
-    if let Some(timeout) = timeout {
-        stream
-            .set_read_timeout(Some(timeout))
-            .map_err(|e| classify("setting the read timeout", &e))?;
-    }
-    Ok(())
 }
 
 /// A connection as a buffered reader and a writer, so a protocol can read
