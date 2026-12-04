@@ -104,24 +104,6 @@ impl Presented {
         self.value.as_deref().unwrap_or(own)
     }
 
-    /// The secret as it is set now, held to the kind its forms present
-    /// ([`kind_in`]); the Location's own of any kind, which the technology
-    /// reads by its kind as before.
-    ///
-    /// # Errors
-    ///
-    /// What [`Secured::secret`] refuses, and permanent where the secret is
-    /// of another kind than its forms present.
-    pub fn secret(&self, technology: &str) -> Result<Secret> {
-        let secret = self.secured.secret()?;
-        if let Some((_, form)) = self.by.first() {
-            secret
-                .as_kind(kind_in(form.frame), technology)
-                .map_err(|failure| TransportError::permanent(failure.message))?;
-        }
-        Ok(secret)
-    }
-
     /// The secret's value as `kind`, read now: what a technology reads the
     /// Location's own secret as.
     ///
@@ -150,17 +132,89 @@ impl Presented {
         channel: &Channel,
         technology: &str,
     ) -> Result<Box<dyn Exchange>> {
-        let Some((presenter, _)) = self.by.iter().find(|(_, by)| *by == form) else {
+        self.exchange_for(form, self.user(own), channel, technology)
+    }
+
+    /// One presentation as [`Presented::exchange`] makes it, for `user`:
+    /// the identity's value as its technology's Location reads it, where
+    /// that adds what the value leaves out — SMB's domain, its Location's
+    /// where a Party's value names none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Presented::exchange`].
+    pub fn exchange_for(
+        &self,
+        form: Form,
+        user: &str,
+        channel: &Channel,
+        technology: &str,
+    ) -> Result<Box<dyn Exchange>> {
+        let presenter = self.presenter(form)?;
+        let secret = self.secured.secret()?;
+        Self::presenting(presenter, form, &secret, (user, channel, technology))
+    }
+
+    /// One presentation on `channel` in its first form that presents a
+    /// secret of the kind its secret is now ([`kind_in`]), the secret read
+    /// once, and that form: how a technology whose protocol carries more
+    /// than one kind — SSH, a key or a password — presents the Location's
+    /// own secret, whose kind decides. `own` is as for
+    /// [`Presented::exchange`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Presented::exchange`]; and permanent, naming the secret and its
+    /// kind, where no form of it presents that kind.
+    pub fn exchange_held(
+        &self,
+        own: &str,
+        channel: &Channel,
+        technology: &str,
+    ) -> Result<(Form, Box<dyn Exchange>)> {
+        let secret = self.secured.secret()?;
+        let Some((presenter, form)) = self
+            .by
+            .iter()
+            .find(|(_, form)| kind_in(form.frame) == secret.kind())
+            .or_else(|| self.by.first())
+        else {
             return Err(TransportError::permanent(format!(
-                "the identity by the secret '{}' does not go out in {form}",
+                "the identity by the secret '{}' goes out in no form",
                 self.secured.name()
             )));
         };
-        let secret = self.secured.secret()?;
+        let user = self.user(own);
+        Self::presenting(presenter, *form, &secret, (user, channel, technology))
+            .map(|exchange| (*form, exchange))
+    }
+
+    /// The presenter it goes out by in `form`.
+    fn presenter(&self, form: Form) -> Result<&Arc<dyn Presenter>> {
+        self.by
+            .iter()
+            .find(|(_, by)| *by == form)
+            .map(|(presenter, _)| presenter)
+            .ok_or_else(|| {
+                TransportError::permanent(format!(
+                    "the identity by the secret '{}' does not go out in {form}",
+                    self.secured.name()
+                ))
+            })
+    }
+
+    /// One presentation of `secret`, read already, by `presenter` in
+    /// `form`, for `user`, on `channel`, as `technology` presents it.
+    fn presenting(
+        presenter: &Arc<dyn Presenter>,
+        form: Form,
+        secret: &Secret,
+        (user, channel, technology): (&str, &Channel, &str),
+    ) -> Result<Box<dyn Exchange>> {
         secret
             .as_kind(kind_in(form.frame), technology)
             .map_err(|failure| TransportError::permanent(failure.message))?;
-        let identity = Identity::new(self.user(own), &secret);
+        let identity = Identity::new(user, secret);
         Ok(presenter.present(identity, form, channel)?)
     }
 
@@ -171,7 +225,12 @@ impl Presented {
     ///
     /// As [`Presented::exchange`], or where the presentation says nothing.
     pub fn said(&self, form: Form, own: &str, channel: &Channel, technology: &str) -> Result<Said> {
-        match self.exchange(form, own, channel, technology)?.step(&[])? {
+        self.first_said(form, self.exchange(form, own, channel, technology)?)
+    }
+
+    /// What the one-shot presentation `exchange` in `form` says first.
+    fn first_said(&self, form: Form, mut exchange: Box<dyn Exchange>) -> Result<Said> {
+        match exchange.step(&[])? {
             Step::Send(said) => Ok(said),
             Step::Done => Err(TransportError::permanent(format!(
                 "the identity by the secret '{}' says nothing in {form}",
@@ -193,7 +252,23 @@ impl Presented {
         channel: &Channel,
         technology: &str,
     ) -> Result<String> {
-        let said = self.said(form, own, channel, technology)?;
+        let exchange = self.exchange(form, own, channel, technology)?;
+        self.said_text_by(form, exchange, technology)
+    }
+
+    /// What the one-shot presentation `exchange` in `form` says, as text: a
+    /// login's password, where [`Presented::exchange_held`] chose a login.
+    ///
+    /// # Errors
+    ///
+    /// Permanent where it says nothing, or no UTF-8.
+    pub fn said_text_by(
+        &self,
+        form: Form,
+        exchange: Box<dyn Exchange>,
+        technology: &str,
+    ) -> Result<String> {
+        let said = self.first_said(form, exchange)?;
         String::from_utf8(said.bytes().to_vec()).map_err(|_| {
             TransportError::permanent(format!(
                 "the identity by the secret '{}' says no UTF-8 in {form}, which {technology} \

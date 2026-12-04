@@ -257,9 +257,11 @@ pub trait Configured: Transport + Sized {
     /// The forms this technology presents its Location's own secret in,
     /// through the presenters that present in them, its preferred first —
     /// HTTP's `Basic`, the user its address names and the password; the
-    /// plugins a MySQL server may name — where the secret is not presented
-    /// as it is held; none, as by default, where the technology reads its
-    /// own secret as it is: a password into a login, a key it signs with.
+    /// plugins a MySQL server may name; SSH's public key authentication or
+    /// its login, the secret's kind choosing
+    /// (`crate::Presented::exchange_held`) — where the secret is not
+    /// presented as it is held; none, as by default, where the technology
+    /// reads its own secret as it is: a password into a login.
     const OWN: &'static [crate::Form] = &[];
 
     /// The forms this Location, as its settings built it, presents its own

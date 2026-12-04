@@ -125,6 +125,54 @@ fn a_secret_of_another_kind_or_a_form_not_held_is_refused_in_words() {
     );
 }
 
+/// SSH's way with the Location's own secret: a key goes out in public key
+/// authentication, a password in a login, the secret read once to know
+/// which; a certificate in neither.
+#[test]
+fn the_locations_own_secret_goes_out_in_the_form_its_kind_takes() {
+    let kept = Arc::new(Kept::default());
+    let by = |frame: Frame| -> By {
+        let stand_in = crate::stand_in::StandIn::new(frame);
+        (Arc::new(stand_in), stand_in.form())
+    };
+    let own = Presenting::own(
+        kept.secured("partner-x.own"),
+        vec![by(Frame::Ssh), by(Frame::Login)],
+    );
+    let held = own.first();
+    let channel = Channel::protected();
+
+    let password = Kept::drawn();
+    kept.set("partner-x.own", SecretKind::Password, &password);
+    let (form, exchange) = held
+        .exchange_held("orders", &channel, "sftp")
+        .expect("a login");
+    assert_eq!(form.frame, Frame::Login);
+    let said = held
+        .said_text_by(form, exchange, "sftp")
+        .expect("a password");
+    assert_eq!(said, password);
+
+    kept.set("partner-x.own", SecretKind::Key, KEY);
+    let (form, mut exchange) = held
+        .exchange_held("orders", &channel, "sftp")
+        .expect("a key");
+    assert_eq!(form.frame, Frame::Ssh);
+    assert!(matches!(exchange.step(&[]), Ok(crate::Step::Send(_))));
+
+    kept.set("partner-x.own", SecretKind::Certificate, PEM);
+    let refused = held
+        .exchange_held("orders", &channel, "sftp")
+        .err()
+        .expect("neither");
+    assert!(
+        refused
+            .message
+            .contains("'partner-x.own' is a certificate, and sftp presents a key"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn xmips_own_certificate_is_the_nodes() {
     let kept = Arc::new(Kept::default());
@@ -181,3 +229,6 @@ fn nothing_handed_presents_what_was_built() {
 /// handshake reads.
 const PEM: &str = "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n\
                    -----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n";
+
+/// A key's shape, enough for a secret of that kind: never one that signs.
+const KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nAA==\n-----END OPENSSH PRIVATE KEY-----\n";

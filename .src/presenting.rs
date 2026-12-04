@@ -13,7 +13,9 @@
 //! technology keeps its framing alone and asks the presenter for what goes
 //! inside it ([`Presented::said`], [`Presented::exchange`]), choosing among
 //! its forms by its protocol's rule where the far side names one
-//! ([`Presented::forms`], [`Presenting::offered`]).
+//! ([`Presented::forms`], [`Presenting::offered`]), or by the kind of the
+//! secret it holds where its protocol carries more than one
+//! ([`Presented::exchange_held`]).
 //!
 //! The runtime resolves it once for each Send Location as its node starts,
 //! the first holder named on the Location, its Send Port, its Send Port
