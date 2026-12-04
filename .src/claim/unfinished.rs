@@ -1,9 +1,14 @@
 //! A sent file not yet in place: the name it is written under beside its
-//! target, and its removal once the node that wrote it starts again.
+//! target, the send that puts it in place, and its removal once the node
+//! that wrote it starts again.
 //!
-//! A technology of the file family that writes a sent file whole before
-//! it is there — the file transport — writes it beside its target under a
-//! name no listing takes, then renames it over the target. A process that
+//! Every technology of the file family writes a sent file whole before it
+//! is there — the file transport, SFTP and FTP, each through
+//! [`Claimant::place`] — beside its target under a name no listing takes,
+//! then renames it over the target, so a reader at the far end, Xmip's
+//! receive or a Party's own poller, finds the target as it was or whole,
+//! never in between (ADR-0024 clause 5). Until 2026-12-05 an SFTP or FTP
+//! send wrote straight to its target name (open problem 276). A process that
 //! dies between the two leaves that file behind. The owner, 2026-10-19
 //! (`open-problems.md` problem 39; ADR-0024, amendment 2026-10-19): **the
 //! name carries the node's identity, not the process's, and at its start
@@ -75,7 +80,61 @@ impl Drop for Unfinished {
     }
 }
 
+/// Where a technology of the file family puts a sent file in place, each
+/// step in its own words; the sequence is [`Claimant::place`]'s.
+pub trait Placing {
+    /// The body written whole under `written`, a new file beside the
+    /// target.
+    ///
+    /// # Errors
+    /// Where the body could not be read, or the far end refused the write.
+    fn write(&mut self, written: &str) -> Result<()>;
+
+    /// `written` renamed over `target`, replacing what lies there: at once
+    /// where the far end can, else the target removed first, a moment with
+    /// no file under its name.
+    ///
+    /// # Errors
+    /// Where the far end refused the rename.
+    fn replace(&mut self, written: &str, target: &str) -> Result<()>;
+
+    /// `written` removed, its send having failed. Where the far end cannot
+    /// be reached it stays, under the mark no receive takes, and the node's
+    /// Receive Location over its directory removes it as the node starts
+    /// again ([`Claimant::recover`]).
+    fn discard(&mut self, written: &str);
+}
+
 impl Claimant {
+    /// `target` sent whole or not at all: written beside it under the name
+    /// [`Self::sending`] gives, renamed over it once `kept` returns — a
+    /// Message durable in the Ledger, so the write overlaps its sync and no
+    /// reader finds a file the Ledger could lose (`Transport::holds_back`;
+    /// ADR-0018, amendment 2026-10-20) — and, where any step fails,
+    /// removed, the target left as it was.
+    ///
+    /// # Errors
+    /// As the write, `kept` or the rename failed.
+    pub fn place(
+        &self,
+        target: &str,
+        placing: &mut impl Placing,
+        kept: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        // In flight from before the file is created until it is renamed or
+        // removed: a node starting meanwhile passes over it.
+        let unfinished = self.sending(target);
+        let written = unfinished.name();
+        let placed = placing
+            .write(written)
+            .and_then(|()| kept())
+            .and_then(|()| placing.replace(written, target));
+        if placed.is_err() {
+            placing.discard(written);
+        }
+        placed
+    }
+
     /// The name a send to `target`, a name in its directory, writes under
     /// before it is renamed into place; in flight until it is dropped.
     #[must_use]
@@ -214,6 +273,74 @@ mod tests {
         let claims = Claiming::new(claimant(0));
         for _ in 0..3 {
             assert_eq!(claims.take(&site, usize::MAX).expect("listed"), []);
+        }
+    }
+
+    /// A far end of names and bytes that fails the step it is told to.
+    #[derive(Default)]
+    struct Far {
+        files: std::collections::BTreeMap<String, Vec<u8>>,
+        fails: Option<&'static str>,
+        seen: Vec<String>,
+    }
+
+    impl Far {
+        fn step(&mut self, step: &'static str, name: &str) -> Result<()> {
+            self.seen.push(format!("{step} {name}"));
+            if self.fails == Some(step) {
+                return Err(crate::error::protocol_error(format!("{step} refused")));
+            }
+            Ok(())
+        }
+    }
+
+    impl Placing for Far {
+        fn write(&mut self, written: &str) -> Result<()> {
+            self.files.insert(written.to_string(), b"new".to_vec());
+            self.step("write", written)
+        }
+
+        fn replace(&mut self, written: &str, target: &str) -> Result<()> {
+            self.step("replace", target)?;
+            let bytes = self.files.remove(written).unwrap_or_default();
+            self.files.insert(target.to_string(), bytes);
+            Ok(())
+        }
+
+        fn discard(&mut self, written: &str) {
+            self.files.remove(written);
+            self.seen.push("discard".to_string());
+        }
+    }
+
+    /// Open problem 276, 2026-12-05: an SFTP or FTP send wrote straight to
+    /// its target name, where a reader could take it half written.
+    #[test]
+    fn a_send_is_placed_whole_or_not_at_all() {
+        let me = claimant(0);
+        for fails in [None, Some("write"), Some("kept"), Some("replace")] {
+            let mut far = Far {
+                fails,
+                ..Far::default()
+            };
+            far.files
+                .insert("out/order.edi".to_string(), b"old".to_vec());
+            let kept = || match fails {
+                Some("kept") => Err(crate::error::TransportError::retryable("no sync")),
+                _ => Ok(()),
+            };
+            let placed = me.place("out/order.edi", &mut far, kept);
+            let written = &far.seen[0]["write ".len()..];
+            assert!(sender_of(written) == Some(me.as_str()), "{written}");
+            assert!(
+                written.starts_with("out/order.edi.xmip-sending."),
+                "{written}"
+            );
+            let expected: &[u8] = if fails.is_none() { b"new" } else { b"old" };
+            assert_eq!(placed.is_ok(), fails.is_none(), "{fails:?}");
+            assert_eq!(far.files.len(), 1, "{fails:?}: {:?}", far.files);
+            assert_eq!(far.files["out/order.edi"], expected, "{fails:?}");
+            assert!(!in_flight().contains(written), "no longer in flight");
         }
     }
 

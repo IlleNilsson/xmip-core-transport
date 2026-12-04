@@ -22,8 +22,9 @@
 //!   sited.rs      the endpoint's claim of one artifact, for any technology
 //!                 of the family
 //!   unfinished.rs the name a sent file is written under beside its target,
-//!                 carrying the node, and its removal as that node starts
-//!                 (amendment 2026-10-19)
+//!                 carrying the node, the send that puts it in place, and
+//!                 its removal as that node starts (amendments 2026-10-19
+//!                 and 2026-12-05)
 //! ```
 
 mod claimant;
@@ -47,7 +48,7 @@ pub use claiming::{Claiming, Held, Taken};
 pub use memory::Memory;
 pub use site::{ClaimSite, Listed, Restore};
 pub use sited::{Site, Sited};
-pub use unfinished::{SENDING, Unfinished, is_unfinished, sender_of};
+pub use unfinished::{Placing, SENDING, Unfinished, is_unfinished, sender_of};
 
 /// One discrete claimable thing, addressed in its protocol's own terms.
 ///

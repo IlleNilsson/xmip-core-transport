@@ -2,6 +2,7 @@
 
 use crate::arrivals::Arrivals;
 use crate::arrived::Arrived;
+use crate::carrier::Carrier;
 use crate::claim::ResourceClaim;
 use crate::direction::Directions;
 use crate::error::Result;
@@ -83,6 +84,16 @@ pub trait Transport {
     /// After a polled receive that found nothing, the runtime waits its
     /// poll interval before it asks again; a waiting one it asks at once.
     fn waiting(&self) -> Waiting;
+
+    /// What a Receive Location of this technology, as its address and
+    /// settings built it, listens over where its receive waits
+    /// ([`Waiting::Waits`]): TCP, unless it says UDP. What an environment
+    /// opens its firewall for and a container publishes
+    /// (`xmip-service --listening`; ADR-0015, amendment 2026-12-05). A
+    /// technology whose settings choose either answers from how it was built.
+    fn listens_over(&self) -> Carrier {
+        Carrier::Tcp
+    }
 
     /// Where this technology's far end tells of a change, where it is
     /// polled and can: the runtime waits for that word between receives,

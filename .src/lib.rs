@@ -27,6 +27,9 @@
 //!                       on its own, and why
 //!   waiting.rs          whether a technology's receive waits for what arrives or
 //!                       looks and returns at once, and why
+//!   carrier.rs          what a Receive Location listens over, TCP or UDP, as its
+//!                       technology says: what a firewall opens and a container
+//!                       publishes
 //!   outgoing.rs         what a send delivers: a body of a known length, read from its
 //!                       start a piece at a time as often as asked, and its key
 //!   file_name.rs        the name a send writes a Message under, for every technology
@@ -153,6 +156,7 @@ pub mod arrivals;
 pub mod arrived;
 pub mod body;
 pub mod bound;
+pub mod carrier;
 pub mod claim;
 pub mod concurrent;
 pub mod configured;
@@ -221,6 +225,7 @@ pub use authenticate::admit;
 /// said on — the trait is the authenticate capability's, each
 /// implementation its mechanism's module's (ADR-0068, amendment 2026-12-04).
 pub use authenticate::present::{Channel, Exchange, Form, Frame, Said, Step};
+pub use carrier::Carrier;
 pub use claim::{Artifact, Claimed, NoNativeClaim, ResourceClaim};
 pub use configured::{Configured, TLS_NAME};
 pub use direction::Directions;
