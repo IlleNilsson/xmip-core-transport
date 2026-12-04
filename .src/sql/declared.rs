@@ -27,7 +27,8 @@ pub const USER: Setting = Setting {
     name: "user",
     kind: Kind::Text,
     presence: Presence::Required,
-    meaning: "The user a Location logs in as, its password the secret the Location names.",
+    meaning: "The user a Location logs in as, its password the secret the Location names. A \
+              Party's password identity names its own.",
     applies: Applies::Both,
 };
 
@@ -54,26 +55,17 @@ pub const TIMEOUT: Setting = crate::configured::timeout(
 /// technology's own.
 pub const TLS: &str = "tls";
 
-/// The setting that names what a server's certificate is checked for.
-pub const TLS_NAME: Setting = Setting {
-    name: "tls_name",
-    kind: Kind::Text,
-    presence: Presence::Optional,
-    meaning: "The name the server's certificate is checked for; the address's host when left \
-              out.",
-    applies: Applies::Both,
-};
-
-/// What [`TLS`] and [`TLS_NAME`] ask of a client: the server's certificate
-/// checked against the operating system's trust store, for the name given
-/// or the address's host; `None` where [`TLS`] is off. One reading for
-/// `MariaDB`, MySQL and DB2, which each carried it until 2026-11-13.
+/// What [`TLS`] and [`crate::TLS_NAME`] ask of a client: the server's
+/// certificate checked against the operating system's trust store, for the
+/// name given or the address's host; `None` where [`TLS`] is off. One
+/// reading for `MariaDB`, MySQL and DB2, which each carried it until
+/// 2026-11-13.
 #[cfg(feature = "tls")]
 #[must_use]
 pub fn client_tls(settings: &Read) -> Option<tls::ClientSettings> {
     (settings.optional_boolean(TLS) == Some(true)).then(|| {
         let native = tls::ClientSettings::native();
-        match settings.optional_text(TLS_NAME.name) {
+        match settings.optional_text(crate::TLS_NAME.name) {
             Some(name) => native.named(name),
             None => native,
         }

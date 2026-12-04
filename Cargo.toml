@@ -18,6 +18,12 @@ workspace = true
 # Guard a node terminates its receives' TLS with (guard.rs).
 tls = ["dep:tls"]
 
+# The MySQL family's login through the capability's seams (sql/plugins.rs):
+# a Location's plugin presenters as the MySQL protocol library's client
+# authentication, and an Admit handed in as its far end's verification. For
+# the technologies over xmip-core-library-mariadb, which ask for it.
+mariadb = ["dep:mariadb", "tls"]
+
 # The loopback payloads every technology's tests drive (payload.rs), and the
 # plain loopback wake a latency test is held beside (latency.rs, over
 # xcore::latency). A technology asks for it from its dev-dependencies, so the
@@ -35,6 +41,10 @@ asn1 = { workspace = true }
 # TLS, for the one conversion a technology needs to write `?`: optional, so a
 # build without it carries no TLS stack.
 tls = { workspace = true, optional = true }
+# The MySQL protocol's login seams, which sql/plugins.rs adapts the
+# capability's seams to: optional, behind the `mariadb` feature, so only the
+# technologies that speak it carry it.
+mariadb = { workspace = true, optional = true }
 # The network primitives, whose failures this crate's error takes with `From`,
 # so a technology that asks over HTTP (`net::http`) or reads a URL
 # (`net::Endpoint`) writes `?`; and the target a SQL send names
@@ -63,6 +73,12 @@ context = { workspace = true }
 # becomes by `From`, retryable as it was. The technologies depend on it
 # themselves; nothing re-exports it.
 xcore = { workspace = true }
+# The outward side of every mechanism: the trait a Location's identity is
+# presented through (`authenticate::present`), each implementation in its
+# mechanism's module and handed in by the composition root (ADR-0068,
+# amendment 2026-12-04). A technology keeps only its framing, and reaches
+# the trait through this crate's re-export, never a mechanism's module.
+authenticate = { workspace = true }
 
 # The module's timing program (doc/governance/rust-style.md section 5c): a
 # plain cargo test leaves it out, and the landing runs it after every other

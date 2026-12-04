@@ -7,15 +7,22 @@ use xcore::settings::{Read, Settings};
 use super::SqlTransport;
 use crate::configured::{Configured, TimeoutKept};
 use crate::error::Result;
-use crate::secured::Secured;
+use crate::presenting::Presenting;
 use crate::sql::declared::{QUERY, USER};
 use crate::sql::wire::Wire;
 use crate::sql::{Column, accept};
 
 impl<W: Wire> Configured for SqlTransport<W> {
-    /// The password the Location's secret holds, read at each login.
-    fn secured_by(mut self, secret: Secured) -> Result<Self> {
-        self.secret = Some(secret);
+    /// The wire's, [`Wire::FRAMES`].
+    const FRAMES: &'static [crate::Frame] = W::FRAMES;
+
+    /// The wire's, [`Wire::OWN`].
+    const OWN: &'static [crate::Form] = W::OWN;
+
+    /// The password the identity it is handed holds, for the user it
+    /// names, and the client certificate, each read at each login.
+    fn presenting(mut self, presenting: Presenting) -> Result<Self> {
+        self.presenting = Some(presenting);
         Ok(self)
     }
 

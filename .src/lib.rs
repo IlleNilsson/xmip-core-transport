@@ -60,6 +60,10 @@
 //!                       Location names, or a target naming another
 //!   node.rs             the node a transport is built on, by its location and
 //!                       which start of it, given once as the runtime builds it
+//!   presenting.rs       the identity a Location presents, whose it is — its own
+//!                       secret, a Party's, Xmip's own — by which mechanism, for
+//!                       whom, read the one way (ADR-0019 clause 3)
+//!   secured.rs          the secret it presents, by name, read as it connects
 //!   sharing.rs          what the Locations of one node share of a thing each names:
 //!                       a serial device's one port, by its path, handed to each
 //!                       transport as the runtime builds it
@@ -183,6 +187,7 @@ pub mod outgoing;
 pub mod payload;
 pub mod pinned;
 pub mod pool;
+pub mod presenting;
 pub mod protocol;
 pub mod refused;
 pub mod secured;
@@ -192,6 +197,8 @@ pub mod serving;
 pub mod sharing;
 pub mod socket;
 pub mod sql;
+#[cfg(any(test, feature = "test-support"))]
+pub mod stand_in;
 pub mod standing;
 pub mod stuffed;
 pub mod taken;
@@ -205,8 +212,17 @@ pub use acknowledgement::{Acknowledgement, Refusal, Verdict};
 pub use arrival_identity::ArrivalIdentity;
 pub use arrivals::Arrivals;
 pub use arrived::Arrived;
+/// The inward side, as a technology's far end reaches it: a client stepped
+/// through its mechanism's admission to the gate's claim, the trait the
+/// authenticate capability's, each implementation its mechanism's module's.
+pub use authenticate::admit;
+/// The outward side of a mechanism, as a technology reaches it: where its
+/// protocol carries an identity, what it says there, and the channel it is
+/// said on — the trait is the authenticate capability's, each
+/// implementation its mechanism's module's (ADR-0068, amendment 2026-12-04).
+pub use authenticate::present::{Channel, Exchange, Form, Frame, Said, Step};
 pub use claim::{Artifact, Claimed, NoNativeClaim, ResourceClaim};
-pub use configured::Configured;
+pub use configured::{Configured, TLS_NAME};
 pub use direction::Directions;
 pub use error::{Result, TransportError};
 #[cfg(feature = "tls")]
@@ -219,6 +235,7 @@ pub use node::{NodeLocation, NodeStart};
 pub use outgoing::Outgoing;
 pub use pinned::Pinned;
 pub use pool::{Pool, Pooled};
+pub use presenting::{Presented, Presenting, Whose};
 pub use protocol::Transport;
 pub use refused::Refused;
 pub use secured::Secured;

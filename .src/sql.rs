@@ -29,12 +29,14 @@ use crate::taken::Taken;
 
 pub mod accept;
 pub mod declared;
+#[cfg(feature = "mariadb")]
+pub mod plugins;
 pub mod sql_transport;
 pub mod wire;
 
 #[cfg(feature = "tls")]
 pub use declared::client_tls;
-pub use declared::{DATABASE, DEFAULT_QUERY, QUERY, TIMEOUT, TLS, TLS_NAME, USER};
+pub use declared::{DATABASE, DEFAULT_QUERY, QUERY, TIMEOUT, TLS, USER};
 pub use sql_transport::SqlTransport;
 pub use wire::{Probe, Wire};
 

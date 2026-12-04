@@ -19,6 +19,7 @@ use super::sql_transport::SqlTransport;
 use crate::error::Result;
 use crate::login::Login;
 use crate::pool::Pooled;
+use crate::presenting::Presenting;
 use crate::taken::Taken;
 
 /// What a technology's loopback pair agrees on: the database the near end
@@ -58,6 +59,16 @@ pub trait Wire: Clone + Default + Send + Sync + 'static {
     /// [`DATABASE`], or Oracle's `service`.
     const DATABASE: &'static str = DATABASE.name;
 
+    /// Where a Location of this technology carries the identity it
+    /// presents (`Configured::FRAMES`): a login, the password for the user
+    /// the identity names; a wire that speaks TLS adds a client
+    /// certificate, presented where the server asks for one
+    /// ([`Wire::presenting`]).
+    const FRAMES: &'static [crate::Frame] = &[crate::Frame::Login];
+
+    /// The forms a Location's own secret goes out in: as it is by default.
+    const OWN: &'static [crate::Form] = &[];
+
     /// What the loopback pair agrees on.
     const PROBE: Probe;
 
@@ -82,8 +93,31 @@ pub trait Wire: Clone + Default + Send + Sync + 'static {
         Ok(self)
     }
 
+    /// This wire presenting the client certificate `certificate_pem` holds
+    /// — its chain, leaf first, and its key, one PEM text — in its TLS
+    /// handshake where the server asks for one: built at each login, as
+    /// the secret is read. Itself by default, and where it speaks no TLS,
+    /// which has no handshake to present it in.
+    ///
+    /// # Errors
+    /// Where the PEM holds no certificate or no key, or the two do not
+    /// pair.
+    fn presenting(&self, certificate_pem: &[u8]) -> Result<Self> {
+        let _ = certificate_pem;
+        Ok(self.clone())
+    }
+
+    /// The channel a login goes over, as a presenter is told it: one TLS
+    /// protects where this wire is guarded by TLS, clear by default and
+    /// where it speaks none.
+    fn channel(&self) -> crate::Channel {
+        crate::Channel::clear()
+    }
+
     /// Connect to `server` and log in to `database` as `login`, giving up
-    /// on a server that stops for `timeout`.
+    /// on a server that stops for `timeout`. `presenting` is the identity
+    /// the Location is handed, where it is: what a wire whose server names
+    /// a login plugin presents through that plugin's presenter.
     ///
     /// # Errors
     /// Where the server could not be reached or refused the login.
@@ -92,6 +126,7 @@ pub trait Wire: Clone + Default + Send + Sync + 'static {
         server: &str,
         database: &str,
         login: &Login,
+        presenting: Option<&Presenting>,
         timeout: Option<Duration>,
     ) -> Result<Self::Client>;
 
@@ -110,11 +145,6 @@ pub trait Wire: Clone + Default + Send + Sync + 'static {
     /// # Errors
     /// Where the server went away or answered with an error.
     fn execute(client: &mut Self::Client, sql: &str) -> Result<()>;
-
-    /// What this technology's far end makes before a client can reach it,
-    /// so no client's read waits on its making: the key a MySQL far end
-    /// answers a login in the clear with. Nothing by default.
-    fn ready_far_end(&self) {}
 
     /// The far end of `transport`'s loopback: one client accepted on
     /// `listener` and logged in as `transport` demands, and the Stream its

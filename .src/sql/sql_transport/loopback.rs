@@ -27,10 +27,7 @@ impl<W: Wire> Loopback for SqlTransport<W> {
         )
     }
 
-    /// Ready before it is bound ([`Wire::ready_far_end`]): a client
-    /// connects as soon as the address is handed out.
     fn far_end(&self) -> Result<Box<dyn FarEnd>> {
-        self.wire.ready_far_end();
         Ok(Box::new(Listening::new(self.clone(), self.bind()?)))
     }
 

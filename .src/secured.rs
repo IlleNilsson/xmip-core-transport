@@ -1,7 +1,10 @@
-//! The secret a Location names, read when its technology connects
-//! (ADR-0019, amendment 2026-10-29): `secret = "<name>"` on a Location
-//! that authenticates to the party it connects to, the value kept in the
-//! Xmip Administration Database and never in configuration.
+//! The secret an identity presents, by name, read when its technology
+//! connects (ADR-0019, amendments 2026-10-29 and 2026-12-03): the one a
+//! Location's `secret` names, the one a Party's `send` identity names, or
+//! Xmip's own certificate — each value kept outside configuration, in the
+//! Xmip Administration Database or, Xmip's own, in the node's certificate
+//! files — and handed to a technology inside the identity it presents
+//! (`crate::presenting`).
 //!
 //! **Read at each connection, not at the node's start.** A secret set or
 //! replaced reaches the next connection a Location makes, so one is
@@ -19,9 +22,8 @@ use xcore::lock::Locked;
 use xcore::{Secret, SecretKind, SecretName, Secrets};
 
 use crate::error::{Result, TransportError};
-use crate::login::Login;
 
-/// A Location's secret, by name, and where the node reads it.
+/// A secret, by name, and where the node reads it.
 #[derive(Clone)]
 pub struct Secured {
     name: SecretName,
@@ -92,56 +94,11 @@ impl fmt::Debug for Secured {
     }
 }
 
-/// The text `secured` holds, read now, where the Location names a secret;
-/// `kept`, what the technology was built with, where it names none: the one
-/// way a technology presents a secret that is one text — a password, an
-/// access key's secret, a shared key, a bearer token (ADR-0015, amendment
-/// 2026-11-25). Each is kept as a `password`: UTF-8 the far end checks.
-///
-/// # Errors
-///
-/// What [`Secured::as_kind`] refuses for a password.
-pub fn presented(secured: Option<&Secured>, kept: &str, presenting: &str) -> Result<String> {
-    secured.map_or_else(
-        || Ok(kept.to_string()),
-        |secured| secured.as_kind(SecretKind::Password, presenting),
-    )
-}
-
-/// `login` with the password of `secured`, where the Location names a
-/// secret, read now; `login` as it is where it names none: the one way a
-/// technology that logs in with a user and a password presents its secret.
-///
-/// # Errors
-///
-/// What [`Secured::as_kind`] refuses for a password.
-pub fn logged_in(login: &Login, secured: Option<&Secured>, presenting: &str) -> Result<Login> {
-    Ok(Login::new(
-        login.user.clone(),
-        presented(secured, &login.password, presenting)?,
-    ))
-}
-
-/// The refusal of `secured`, named by a Location whose `setting` names no
-/// one to present it for — a user, an access key ID, a shared access
-/// policy — `as_what` saying what it goes out as: the one way a technology
-/// that presents a secret beside whose it is, a setting its Location may
-/// leave out, refuses a secret with none, as the node starts, since it
-/// would go out as nobody's.
-#[must_use]
-pub fn without_holder(secured: &Secured, as_what: &str, setting: &str) -> TransportError {
-    TransportError::permanent(format!(
-        "the secret '{}' is presented as {as_what} the \"{setting}\" setting names, and none \
-         is named",
-        secured.name()
-    ))
-}
-
-/// [`without_holder`] for a password beside the user `setting` names.
-#[must_use]
-pub fn without_user(secured: &Secured, setting: &str) -> TransportError {
-    without_holder(secured, "the password of the user", setting)
-}
+/// One `send` identity a test hands [`Kept::party`]: the frame or form its
+/// technology carries it in (`crate::stand_in::Formed`), its value and the
+/// name of the secret it presents.
+#[cfg(any(test, feature = "test-support"))]
+pub type Held<'a, F> = (F, &'a str, &'a str);
 
 /// Secrets held in memory, for the tests of what presents one: what a test
 /// sets is what is read. Never in a production build (ADR-0044).
@@ -162,7 +119,7 @@ impl Kept {
         self.0.locked().insert(name.to_string(), secret);
     }
 
-    /// A Location's secret `name`, read from here.
+    /// The secret `name`, read from here.
     ///
     /// # Panics
     ///
@@ -172,12 +129,76 @@ impl Kept {
         Secured::new(SecretName::new(name).expect("a secret name"), secrets)
     }
 
+    /// A Location's own secret `name`, read from here, as the identity it
+    /// presents (`crate::Presenting::own`).
+    ///
+    /// # Panics
+    ///
+    /// Where `name` is no secret name.
+    pub fn presenting(self: &Arc<Self>, name: &str) -> crate::Presenting {
+        crate::Presenting::own(self.secured(name), Vec::new())
+    }
+
+    /// A Location's own secret `name`, read from here, presented by a
+    /// stand-in in the form `formed` names, as a technology whose
+    /// `Configured::own` names one has it (HTTP's `Basic`).
+    ///
+    /// # Panics
+    ///
+    /// Where `name` is no secret name.
+    pub fn presenting_in(
+        self: &Arc<Self>,
+        name: &str,
+        formed: impl crate::stand_in::Formed,
+    ) -> crate::Presenting {
+        crate::Presenting::own(self.secured(name), vec![by(formed)])
+    }
+
+    /// The `send` identities of the Party `party`, each the frame or form
+    /// its technology carries it in, its value and the name of the secret
+    /// it presents, read from here, each presented by a stand-in in that
+    /// form (`crate::stand_in`; `crate::Presenting::party`).
+    ///
+    /// # Panics
+    ///
+    /// Where `identities` is empty or a name is no secret name.
+    pub fn party<F: crate::stand_in::Formed>(
+        self: &Arc<Self>,
+        party: &str,
+        identities: &[Held<'_, F>],
+    ) -> crate::Presenting {
+        let held = identities
+            .iter()
+            .map(|(formed, value, name)| {
+                crate::Presented::new(*value, self.secured(name), vec![by(*formed)])
+            })
+            .collect();
+        crate::Presenting::party(party, held).expect("an identity")
+    }
+
+    /// Xmip's own certificate, the node `node`'s, read from here under
+    /// `name`, presented by a stand-in (`crate::Presenting::xmip`).
+    ///
+    /// # Panics
+    ///
+    /// Where `name` is no secret name.
+    pub fn xmip(self: &Arc<Self>, node: &str, name: &str) -> crate::Presenting {
+        crate::Presenting::xmip(node, self.secured(name), by(crate::Frame::Certificate))
+    }
+
     /// A value drawn for a test, never one written down: from the
     /// operating system's random source (`codec::random`), never the clock.
     #[must_use]
     pub fn drawn() -> String {
         format!("drawn-{}", codec::hex::encode(&codec::random::array::<8>()))
     }
+}
+
+/// A stand-in in the form `formed` names, and that form.
+#[cfg(any(test, feature = "test-support"))]
+fn by(formed: impl crate::stand_in::Formed) -> crate::presenting::By {
+    let stand_in = crate::stand_in::StandIn::new(formed);
+    (Arc::new(stand_in), stand_in.form())
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -191,13 +212,16 @@ impl Secrets for Kept {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::login::Login;
+    use crate::presenting::{logged_in, presented};
 
     #[test]
     fn a_secret_not_set_is_said_and_one_set_is_read_at_the_next_ask() {
         let kept = Arc::new(Kept::default());
-        let secured = kept.secured("partner-x");
+        let own = kept.presenting("partner-x");
         let login = Login::new("orders", "");
-        let refused = logged_in(&login, Some(&secured), "ftp").expect_err("not set");
+        let refused =
+            logged_in(&login, Some(&own), &crate::Channel::clear(), "ftp").expect_err("not set");
         assert!(refused.retryable, "asked again at the next connection");
         assert!(
             refused.message.contains("'partner-x' is not set"),
@@ -206,14 +230,20 @@ mod tests {
 
         let value = Kept::drawn();
         kept.set("partner-x", SecretKind::Password, &value);
-        let presented = logged_in(&login, Some(&secured), "ftp").expect("set now");
+        let presented =
+            logged_in(&login, Some(&own), &crate::Channel::clear(), "ftp").expect("set now");
         assert_eq!(
             (presented.user.as_str(), presented.password.as_str()),
             ("orders", &*value)
         );
-        assert_eq!(logged_in(&login, None, "ftp").expect("none named"), login);
+        assert_eq!(
+            logged_in(&login, None, &crate::Channel::clear(), "ftp").expect("none named"),
+            login
+        );
 
-        let wrong = secured
+        let wrong = own
+            .first()
+            .secured()
             .as_kind(SecretKind::Key, "sftp")
             .expect_err("a password");
         assert!(
@@ -227,12 +257,12 @@ mod tests {
     #[test]
     fn a_named_secret_is_presented_and_none_named_presents_what_was_built() {
         let kept = Arc::new(Kept::default());
-        let secured = kept.secured("partner-x.aws");
-        let refused = presented(Some(&secured), "built", "aws-s3").expect_err("not set");
+        let own = kept.presenting("partner-x.aws");
+        let refused = presented(Some(&own), "built", "aws-s3").expect_err("not set");
         assert!(refused.retryable, "{refused}");
         let value = Kept::drawn();
         kept.set("partner-x.aws", SecretKind::Password, &value);
-        let presented_now = presented(Some(&secured), "built", "aws-s3").expect("set now");
+        let presented_now = presented(Some(&own), "built", "aws-s3").expect("set now");
         assert_eq!(presented_now, value);
         assert_eq!(
             presented(None, "built", "aws-s3").expect("none named"),

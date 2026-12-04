@@ -61,6 +61,19 @@ pub const fn timeout(
     }
 }
 
+/// The setting that names what the certificate of a server a technology
+/// reaches in TLS is checked for, where it is not the address's host: one
+/// for every technology that checks one (the SQL ones and IBM MQ), placed
+/// here 2026-12-04 from `sql`, where IBM MQ read it until then.
+pub const TLS_NAME: Setting = Setting {
+    name: "tls_name",
+    kind: Kind::Text,
+    presence: Presence::Optional,
+    meaning: "The name the server's certificate is checked for; the address's host when left \
+              out.",
+    applies: Applies::Both,
+};
+
 /// What a technology keeps its timeout in: an `Option<Duration>`, waiting as
 /// long as it takes until it is given one, or a `Duration`, its own default
 /// until it is given another.
@@ -230,22 +243,54 @@ pub trait Configured: Transport + Sized {
         self
     }
 
-    /// This transport presenting `secured`, the secret its Location names
-    /// (`secret = "<name>"`; ADR-0019, amendment 2026-10-29): what the
-    /// runtime calls once, after [`Configured::on_node`], for a Location
-    /// that names one. A technology that authenticates to the party it
-    /// connects to keeps it and reads it each time it connects
-    /// (`crate::secured`); any other refuses it, as by default, so a
-    /// Location naming a secret its technology cannot present is refused
-    /// as the node starts.
+    /// Where this technology's protocol carries an identity it presents, in
+    /// the order it prefers them (ADR-0019 clause 3, amendments 2026-12-03
+    /// and 2026-12-04): a Party's `send` identity is handed to it where its
+    /// mechanism's presenter presents in one of them, and Xmip's own
+    /// certificate where it carries [`crate::Frame::Certificate`]. What the
+    /// protocol carries, never which mechanism: the mechanisms are their
+    /// modules', handed in by the build. Empty, as by default, for a
+    /// technology that presents none: a Party named on its Send Port or
+    /// Group is passed over, and one named on the Location refused.
+    const FRAMES: &'static [crate::Frame] = &[];
+
+    /// The forms this technology presents its Location's own secret in,
+    /// through the presenters that present in them, its preferred first —
+    /// HTTP's `Basic`, the user its address names and the password; the
+    /// plugins a MySQL server may name — where the secret is not presented
+    /// as it is held; none, as by default, where the technology reads its
+    /// own secret as it is: a password into a login, a key it signs with.
+    const OWN: &'static [crate::Form] = &[];
+
+    /// The forms this Location, as its settings built it, presents its own
+    /// secret in: [`Configured::OWN`], as by default, or the one its
+    /// settings choose where the technology has more than one — Kafka's
+    /// `sasl`, PLAIN or a SCRAM. What the runtime asks as it hands the
+    /// Location its own secret.
+    fn own(&self) -> Vec<crate::Form> {
+        Self::OWN.to_vec()
+    }
+
+    /// This transport presenting `presenting`, the identity its Location
+    /// presents (`crate::presenting`; ADR-0019 clause 3): what the runtime
+    /// calls once, after [`Configured::on_node`], where the Location, its
+    /// Send Port, its Send Port Group or Xmip's own names one — the
+    /// Location's own `secret`, a Party's `send` identity going out in one
+    /// of [`Configured::FRAMES`], or Xmip's own certificate. A technology
+    /// that authenticates to the party it connects to keeps it and reads its
+    /// secret each time it connects; any other refuses it, as by default,
+    /// so a Location naming a secret its technology cannot present is
+    /// refused as the node starts.
     ///
     /// # Errors
-    /// Where the technology presents no secret, or none from this side.
-    fn secured_by(self, secured: crate::Secured) -> Result<Self> {
+    /// Where the technology presents no identity, or none from this side,
+    /// or none of what it is handed: a secret with no one to present it
+    /// for.
+    fn presenting(self, presenting: crate::Presenting) -> Result<Self> {
         Err(crate::TransportError::permanent(format!(
             "{} presents no secret, so a Location of it names none; '{}' is named",
             Self::SETTINGS.technology,
-            secured.name()
+            presenting.first().secured().name()
         )))
     }
 

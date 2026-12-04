@@ -28,6 +28,7 @@ use std::time::Duration;
 use super::declared::DEFAULT_QUERY;
 use super::wire::{Kept, Wire};
 use super::{Column, accept, destination};
+use crate::Frame;
 use crate::acknowledgement::Acknowledgement;
 use crate::arrivals::Arrivals;
 use crate::arrived::Arrived;
@@ -39,8 +40,8 @@ use crate::login::Login;
 use crate::loopback::LOOPBACK_TIMEOUT;
 use crate::outgoing::Outgoing;
 use crate::pool::Pool;
+use crate::presenting::{self, Presenting};
 use crate::protocol::Transport;
-use crate::secured::{self, Secured};
 use crate::sending::Sending;
 use crate::socket;
 use crate::taken::Taken;
@@ -49,9 +50,12 @@ use crate::waiting::Waiting;
 /// A Location over a SQL database, its technology `W`.
 #[derive(Clone)]
 pub struct SqlTransport<W: Wire> {
-    /// The secret its Location names, whose password the login presents,
-    /// read at each login (ADR-0019, amendment 2026-10-29).
-    secret: Option<Secured>,
+    /// The identity it is handed, read at each login: the password the
+    /// login presents and, where the wire speaks TLS, the client
+    /// certificate its handshake presents — the Location's own secret, a
+    /// Party's or Xmip's own (ADR-0019, amendment 2026-10-29, and clause
+    /// 3, amendment 2026-12-03).
+    presenting: Option<Presenting>,
     server: String,
     database: String,
     login: Login,
@@ -79,7 +83,7 @@ impl<W: Wire> SqlTransport<W> {
         user: impl Into<String>,
     ) -> Self {
         Self {
-            secret: None,
+            presenting: None,
             server: server.into(),
             database: database.into(),
             login: Login::new(user, ""),
@@ -225,9 +229,23 @@ impl<W: Wire> SqlTransport<W> {
         Taken::new(origin, bytes)
     }
 
+    /// Connect to `server` and log in to `database` as the identity it is
+    /// handed presents, read now: its password for the user it names, and
+    /// its client certificate, as its presenter says it, in the wire's
+    /// handshake ([`Wire::presenting`]).
     fn connect_to(&self, server: &str, database: &str) -> Result<W::Client> {
-        let login = secured::logged_in(&self.login, self.secret.as_ref(), W::NAME)?;
-        self.wire.connect(server, database, &login, self.timeout)
+        let presenting = self.presenting.as_ref();
+        let channel = self.wire.channel();
+        let login = presenting::logged_in(&self.login, presenting, &channel, W::NAME)?;
+        let framed = presenting.and_then(|presenting| presenting.framed(Frame::Certificate));
+        let Some((held, form)) = framed else {
+            return self
+                .wire
+                .connect(server, database, &login, presenting, self.timeout);
+        };
+        let certificate = held.said(form, &login.user, &channel, W::NAME)?;
+        let wire = self.wire.presenting(certificate.bytes())?;
+        wire.connect(server, database, &login, presenting, self.timeout)
     }
 
     /// One query or statement on the connection kept for `server` and
@@ -398,6 +416,7 @@ mod tests {
             _server: &str,
             _database: &str,
             login: &Login,
+            _presenting: Option<&Presenting>,
             _timeout: Option<Duration>,
         ) -> Result<Self::Client> {
             if login.password == "wrong" {

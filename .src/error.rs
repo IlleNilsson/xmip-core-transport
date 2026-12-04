@@ -146,6 +146,16 @@ impl From<net::NetError> for TransportError {
     }
 }
 
+/// An identity its mechanism's presenter would not present — a secret of
+/// another kind, a value the mechanism cannot carry, a clear channel its
+/// standard forbids — or a far side that did not prove itself back: the
+/// same next time.
+impl From<authenticate::AuthenticateError> for TransportError {
+    fn from(error: authenticate::AuthenticateError) -> Self {
+        Self::permanent(error.message)
+    }
+}
+
 /// A Location's settings its technology's declaration refused: the
 /// configuration's to change, so saying it again will not help.
 impl From<xcore::settings::Refused> for TransportError {

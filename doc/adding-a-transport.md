@@ -127,10 +127,32 @@ to at start; `open` reads a Location through it and calls `configured`. So:
 never parse a setting by hand, write a default once — a constant the code
 already holds is `Fixed::Duration(TIMEOUT)` or `Fixed::Integer(…)`, never
 the value again — and declare a setting on the side that reads it. A secret
-is never a setting: the Location's `secret` names it, and a technology that
-presents one implements `Configured::secured_by`, keeping the `Secured` it is
-handed and reading it each time it connects — `transport::secured::logged_in`
-for a user and password (ADR-0019, amendment 2026-10-29). A technology that
+is never a setting: the Location's `secret` names it. A technology that
+presents one declares where its protocol carries it, `Configured::FRAMES`
+— a login, SASL, an `Authorization` header, a TLS client certificate, an
+SSH user authentication, a security token, a login plugin — and, where its
+Location's own secret goes out in a form of its own, that form,
+`Configured::OWN` (`Configured::own` where a setting chooses it, as Kafka's
+`sasl`). It implements `Configured::presenting`, keeping the
+`transport::Presenting` it is handed and reading it each time it connects.
+That is whichever the runtime chose by ADR-0019 clause 3 (amendments
+2026-12-03 and 2026-12-04): the Location's own secret; a Party's identities,
+each going out where a linked presenter of its mechanism says it in one of
+those frames, each naming a value — the user a login is for, a key's user;
+or Xmip's own certificate. What goes on the wire is the presenter's, its
+mechanism module's (`authenticate::present::Presenter`), never the
+transport's: the transport keeps its framing and depends on the trait
+alone (ADR-0068). Present it through the capability, never by hand:
+`transport::presenting::logged_in` for a user and a password, `said_in`
+for what an identity says in one frame — an `Authorization` value —
+`presented` for one text, `holder_of` and `login_for` for the name it goes
+out beside as the node starts, `Presenting::certificate` with
+`tls::ClientSettings::presenting` for a client certificate, and
+`transport::Channel::protected_if` for whether TLS protects what it is said
+on. A technology that presents only its Location's own secret declares no
+frame, as LoRaWAN's session keys; one that presents nothing leaves the
+defaults, and a Location naming a secret for it is refused as the node
+starts. A technology that
 takes nothing beyond its address declares `Settings::none(env!("CARGO_PKG_NAME"))`.
 Its test holds the declaration sound (`SETTINGS.problems()` is empty) and
 builds from a Location through `open`.
